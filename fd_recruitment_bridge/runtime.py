@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import signal
 import subprocess
 import time
 from datetime import datetime, timezone
@@ -15,6 +16,16 @@ from . import adapters
 from .cloud import CloudClient, CloudError
 
 BACKOFF = (1, 2, 5, 10, 30)
+POLL_TIMEOUT = 25.0
+REQUIRED_INTENT_FIELDS = ("intent_id", "device_id", "source", "confirmation_token",
+                          "payload_hash", "lease_id")
+
+
+def valid_intent(intent: object) -> bool:
+    """结构校验：必填字段齐备且为字符串；与 pairing 一致，纯判定不碰 I/O。"""
+    return isinstance(intent, dict) and all(
+        isinstance(intent.get(key), str) for key in REQUIRED_INTENT_FIELDS
+    ) and ("payload" not in intent or isinstance(intent["payload"], dict))
 
 
 def payload_hash(payload: dict) -> str:
@@ -63,6 +74,8 @@ def _execute_boss(intent: dict, *, boss_bin: str, data_dir: str,
 def execute_intent(intent: dict, *, device_id: str, boss_bin: str = "boss",
                    data_dir: str = "", runner: Callable[..., Any] = subprocess.run) -> dict:
     """校验并执行一个已确认意图。任何校验失败都回传结构化结果，不启动子进程。"""
+    if not valid_intent(intent):
+        return _result(intent, "failed", "invalid_intent")
     if intent.get("device_id") != device_id:
         return _result(intent, "failed", "device_mismatch")
     source = intent.get("source")
@@ -78,36 +91,58 @@ def execute_intent(intent: dict, *, device_id: str, boss_bin: str = "boss",
     return _result(intent, "failed", "tool_not_implemented", source_tool=source)
 
 
+class _StopFlag:
+    """SIGINT/SIGTERM 只置位，不在系统调用中打断当前轮。"""
+
+    def __init__(self) -> None:
+        self.stopping = False
+
+    def __call__(self, _signum: int, _frame: object) -> None:
+        self.stopping = True
+
+
 def run(*, client: CloudClient, device_id: str, once: bool = False,
         cooldown: float = 60.0, boss_bin: str = "boss", data_dir: str = "",
         runner: Callable[..., Any] = subprocess.run,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic) -> int:
-    """返回退出码：0 正常停止（含云端关写/--once/空转退出），2 错误。"""
+    """返回退出码：0 正常停止（含信号/关写/--once/空转退出），2 错误。"""
     last_used: dict[str, float] = {}
     idle = 0
-    while True:
+    stop = _StopFlag()
+    previous: dict[int, Any] = {}
+    for sig in (signal.SIGINT, signal.SIGTERM):
         try:
-            intent = client.claim()
-        except CloudError as e:
-            return 0 if e.code == "write_disabled" else 2
-        if intent is None:
+            previous[sig] = signal.signal(sig, stop)
+        except ValueError:  # 非主线程无法装信号处理器
+            pass
+    try:
+        while not stop.stopping:
+            try:
+                intent = client.claim(timeout=POLL_TIMEOUT)
+            except CloudError as e:
+                return 0 if e.code == "write_disabled" else 2
+            if intent is None:
+                if once or stop.stopping:
+                    return 0
+                sleep(BACKOFF[min(idle, len(BACKOFF) - 1)])
+                idle += 1
+                continue
+            idle = 0
+            source = intent.get("source", "")
+            wait = cooldown - (clock() - last_used.get(source, -10**9))
+            if wait > 0:
+                sleep(wait)
+            result = execute_intent(intent, device_id=device_id, boss_bin=boss_bin,
+                                    data_dir=data_dir, runner=runner)
+            try:
+                client.report(intent["intent_id"], result)
+            except CloudError as e:
+                return 2
+            last_used[source] = clock()
             if once:
                 return 0
-            sleep(BACKOFF[min(idle, len(BACKOFF) - 1)])
-            idle += 1
-            continue
-        idle = 0
-        source = intent.get("source", "")
-        wait = cooldown - (clock() - last_used.get(source, -10**9))
-        if wait > 0:
-            sleep(wait)
-        result = execute_intent(intent, device_id=device_id, boss_bin=boss_bin,
-                                data_dir=data_dir, runner=runner)
-        try:
-            client.report(intent["intent_id"], result)
-        except CloudError as e:
-            return 2
-        last_used[source] = clock()
-        if once:
-            return 0
+        return 0
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
