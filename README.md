@@ -17,12 +17,12 @@
   `ACTION_UNCONFIRMED`/`replay_safe=false`→`unknown`，`INVALID_PARAM`→`failed`，`AUTH_*→failed/auth_required`。
 - 退出码：0 正常停止（含 `--once` 空转、云端 `write_disabled`），2 错误（含 `device_revoked`、配置缺失）。
 
-**已实现**：`pair` 的本地安全核（`pairing.py`）：配对码过期即拒、一次性防重放、token 只落 sha256 且文件 0600；`run`。
+**已实现**：`pair` 向云端 `POST /v1/bridge/pair` 兑换配对码、把 device_id+token 存入本机凭据存储（只打印 device_id，明文 token 不落 stdout），以及 `pairing.py` 的本地安全核（配对码过期即拒、一次性防重放、token 只落 sha256 且文件 0600）；`run`。
 `status`（读本机 token + 云端可达性探测，不可达如实报 `cloud: unreachable`，不打印 token）、
 `revoke`（通知云端撤销 + 删除本机 token；云端未实现时仍删本机并提示）、
 token 本机存储（`credentials.py`：macOS Keychain → keyring → 0600 文件回退；文件权限非 0600 报 `bridge_permission_denied`）。
 
-**未实现**：`pair` 的云端 API 接线、租约心跳、云端意图 API、领英 MCP 适配器、
+**未实现**：云端配对/意图 API（服务端）、租约心跳、云端意图 API、领英 MCP 适配器、
 结果重试与 unknown 核对流程。
 
 ## 运行

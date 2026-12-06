@@ -66,6 +66,21 @@ class CloudClient:
             return body
         raise CloudError("report_failed", status)
 
+    def pair(self, code: str, timeout: float = 15.0) -> dict:
+        """用一次性配对码换取设备凭证。明文 token 只在本次响应出现，随后只存本机。"""
+        try:
+            status, body = self._transport(
+                "POST", "/v1/bridge/pair", {"code": code}, timeout)
+        except OSError as e:
+            raise CloudError("cloud_unreachable") from e
+        if status in (200, 201) and isinstance(body, dict) and body.get("token"):
+            return body
+        if status == 409:
+            raise CloudError("pairing_code_used", status)
+        if status in (400, 401, 404, 410):
+            raise CloudError("pairing_code_invalid", status)
+        raise CloudError("pair_failed", status)
+
     def probe(self, timeout: float = 5.0) -> dict:
         """GET 设备状态。网络不可达抛 cloud_unreachable，如实上报不假装在线。"""
         try:

@@ -7,7 +7,7 @@ import sys
 
 from . import __version__, adapters
 from .cloud import CloudClient, CloudError
-from .credentials import CredentialError, get_store, status_lines
+from .credentials import CredentialError, Credentials, get_store, status_lines
 from .runtime import run
 
 
@@ -22,6 +22,26 @@ def _load_creds(args):
     凭据目录独立于 boss 的 --data-dir（后者是本机工具配置目录）。"""
     store = get_store(os.environ.get("FD_BRIDGE_CONFIG_DIR", ""))
     return store, store.load()
+
+
+def _pair_cmd(args) -> int:
+    """用配对码向云端换取设备 token，存入本机凭据存储；只打印 device_id。"""
+    if not args.base_url:
+        print("base_url_not_set", file=sys.stderr)
+        return 2
+    if not args.code:
+        print("pairing_code_required", file=sys.stderr)
+        return 2
+    try:
+        body = CloudClient(args.base_url, "").pair(args.code)
+    except CloudError as e:
+        print(e.code, file=sys.stderr)
+        return 2
+    store = get_store(os.environ.get("FD_BRIDGE_CONFIG_DIR", ""))
+    store.save(Credentials(body["device_id"], body["token"]))
+    print(f"device_id: {body['device_id']}")
+    print(f"storage: {store.kind}")
+    return 0
 
 
 def _status_cmd(args) -> int:
@@ -82,6 +102,8 @@ def run_cmd(argv: list[str] | None = None) -> int:
 
     p_pair = sub.add_parser("pair", help="用配对码换取设备 token")
     _common(p_pair)
+    p_pair.add_argument("--code", default=os.environ.get("FD_BRIDGE_PAIRING_CODE", ""),
+                        help="8 位配对码（也可用 FD_BRIDGE_PAIRING_CODE）")
     p_status = sub.add_parser("status", help="显示设备与执行器状态")
     _common(p_status)
     p_revoke = sub.add_parser("revoke", help="撤销本机设备")
@@ -93,8 +115,7 @@ def run_cmd(argv: list[str] | None = None) -> int:
     if args.command == "revoke":
         return _revoke_cmd(args)
     if args.command == "pair":
-        print("pair: cloud pairing API (1.2/1.3) not implemented yet", file=sys.stderr)
-        return 2
+        return _pair_cmd(args)
 
     token = os.environ.get("FD_BRIDGE_TOKEN", "")
     device_id = os.environ.get("FD_BRIDGE_DEVICE_ID", "")
