@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fd-recruitment-bridge"
+dynamic = ["version"]
+description = "用户本机常驻执行器：出站长轮询领取投递意图，调用本机 BOSS/领英工具执行并回传结果"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+# 本切片（claim -> BOSS apply -> 回传）只用标准库；配对段加 keyring，领英段加 httpx。
+dependencies = []
+
+[project.scripts]
+fd-recruitment-bridge = "fd_recruitment_bridge.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "fd_recruitment_bridge.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["fd_recruitment_bridge*"]
