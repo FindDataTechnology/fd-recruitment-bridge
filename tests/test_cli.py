@@ -32,7 +32,7 @@ class CliScaffoldTest(unittest.TestCase):
         self.assertIn(__version__, out)
 
     def test_unimplemented_subcommands_exit_nonzero(self):
-        for cmd in ("pair", "status", "revoke"):
+        for cmd in ("pair",):
             with self.subTest(cmd=cmd):
                 code, _, err = call([cmd])
                 self.assertEqual(code, 2)
