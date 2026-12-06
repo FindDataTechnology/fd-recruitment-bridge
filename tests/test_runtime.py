@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import json
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
 from fd_recruitment_bridge import adapters, runtime
 from fd_recruitment_bridge.cloud import CloudError
 
 DEVICE = "dev-1"
+FIXTURES = Path(__file__).parent.parent / "fixtures"
 
 
 def intent(**over) -> dict:
@@ -150,6 +152,17 @@ class BossAdapter(unittest.TestCase):
         for env, outcome, code in cases:
             with self.subTest(envelope=env):
                 self.assertEqual(adapters.map_boss_outcome(env), (outcome, code))
+
+    def test_real_envelope_fixtures(self):
+        expected = {
+            "boss_apply_success.json": ("submitted", None),
+            "boss_apply_already.json": ("already_applied", None),
+            "boss_apply_unconfirmed.json": ("unknown", "ACTION_UNCONFIRMED"),
+        }
+        for name, want in expected.items():
+            with self.subTest(fixture=name):
+                env = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+                self.assertEqual(adapters.map_boss_outcome(env), want)
 
 
 if __name__ == "__main__":

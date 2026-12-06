@@ -1,0 +1,10 @@
+{
+  "ok": false,
+  "schema_version": "1.0",
+  "command": "apply",
+  "data": null,
+  "pagination": null,
+  "error": {"code": "ACTION_UNCONFIRMED", "message": "result unknown",
+            "details": {"replay_safe": false}},
+  "hints": []
+}

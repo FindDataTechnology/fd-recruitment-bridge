@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "schema_version": "1.0",
+  "command": "apply",
+  "data": {"job_id": "job_1", "status": "APPLIED"},
+  "pagination": null,
+  "error": null,
+  "hints": []
+}
