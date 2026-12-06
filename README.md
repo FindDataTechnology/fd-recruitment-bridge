@@ -17,7 +17,9 @@
   `ACTION_UNCONFIRMED`/`replay_safe=false`→`unknown`，`INVALID_PARAM`→`failed`，`AUTH_*→failed/auth_required`。
 - 退出码：0 正常停止（含 `--once` 空转、云端 `write_disabled`），2 错误（含 `device_revoked`、配置缺失）。
 
-**未实现**：`pair`/`status`/`revoke`、设备 token 存储（Keychain/600）、租约心跳、云端意图 API、领英 MCP 适配器、
+**已实现**：`pair` 的本地安全核（`pairing.py`）：配对码过期即拒、一次性防重放、token 只落 sha256 且文件 0600；`run`。
+
+**未实现**：`pair`/`status`/`revoke` 的 CLI 接线、Keychain 集成、租约心跳、云端意图 API、领英 MCP 适配器、
 结果重试与 unknown 核对流程。命令存在但会明确返回 `not implemented in this slice`。
 
 ## 运行
