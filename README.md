@@ -18,9 +18,12 @@
 - 退出码：0 正常停止（含 `--once` 空转、云端 `write_disabled`），2 错误（含 `device_revoked`、配置缺失）。
 
 **已实现**：`pair` 的本地安全核（`pairing.py`）：配对码过期即拒、一次性防重放、token 只落 sha256 且文件 0600；`run`。
+`status`（读本机 token + 云端可达性探测，不可达如实报 `cloud: unreachable`，不打印 token）、
+`revoke`（通知云端撤销 + 删除本机 token；云端未实现时仍删本机并提示）、
+token 本机存储（`credentials.py`：macOS Keychain → keyring → 0600 文件回退；文件权限非 0600 报 `bridge_permission_denied`）。
 
-**未实现**：`pair`/`status`/`revoke` 的 CLI 接线、Keychain 集成、租约心跳、云端意图 API、领英 MCP 适配器、
-结果重试与 unknown 核对流程。命令存在但会明确返回 `not implemented in this slice`。
+**未实现**：`pair` 的云端 API 接线、租约心跳、云端意图 API、领英 MCP 适配器、
+结果重试与 unknown 核对流程。
 
 ## 运行
 
