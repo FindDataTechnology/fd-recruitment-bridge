@@ -44,9 +44,11 @@ class FakeClient:
         self.reports = []
 
     def claim(self, timeout=25.0):
+        if self.intents:
+            return self.intents.pop(0)
         if self.claim_error:
             raise CloudError(*self.claim_error)
-        return self.intents.pop(0) if self.intents else None
+        return None
 
     def report(self, intent_id, result, timeout=15.0):
         self.reports.append((intent_id, result))
@@ -116,6 +118,22 @@ class ClaimLoop(unittest.TestCase):
     def test_linkedin_not_implemented(self):
         _, client = self._run(FakeClient([intent(source="linkedin", job_id="ln_1")]))
         self.assertEqual(client.reports[0][1]["error_code"], "tool_not_implemented")
+
+    def test_cooldown_waits_between_same_source(self):
+        sleeps: list[float] = []
+        now = [0.0]
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            now[0] += seconds
+
+        client = FakeClient([intent(intent_id="int-1"), intent(intent_id="int-2")],
+                            claim_error=("claim_failed", 500))
+        code = runtime.run(client=client, device_id=DEVICE, sleep=sleep, clock=lambda: now[0],
+                           runner=runner_returning(envelope()))
+        self.assertEqual(code, 2)  # 第三个 claim 失败是测试的收束手段
+        self.assertEqual([i for i, _ in client.reports], ["int-1", "int-2"])
+        self.assertIn(60.0, sleeps)  # 同源第二个意图等满冷却
 
 
 class BossAdapter(unittest.TestCase):
