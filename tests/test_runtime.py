@@ -135,6 +135,24 @@ class ClaimLoop(unittest.TestCase):
         self.assertEqual([i for i, _ in client.reports], ["int-1", "int-2"])
         self.assertIn(60.0, sleeps)  # 同源第二个意图等满冷却
 
+    def test_empty_claims_back_off_then_limit(self):
+        sleeps: list[float] = []
+
+        class EmptyClient(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.n = 0
+
+            def claim(self, timeout=25.0):
+                self.n += 1
+                if self.n > 3:
+                    raise CloudError("claim_failed", 500)
+                return None
+
+        code = runtime.run(client=EmptyClient(), device_id=DEVICE, sleep=sleeps.append)
+        self.assertEqual(code, 2)
+        self.assertEqual(sleeps, [1, 2, 5])
+
 
 class BossAdapter(unittest.TestCase):
     def test_argv_is_array_and_allowlisted(self):
