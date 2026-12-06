@@ -65,3 +65,25 @@ class CloudClient:
         if status in (200, 201, 409) and isinstance(body, dict):
             return body
         raise CloudError("report_failed", status)
+
+    def probe(self, timeout: float = 5.0) -> dict:
+        """GET 设备状态。网络不可达抛 cloud_unreachable，如实上报不假装在线。"""
+        try:
+            status, body = self._transport("GET", "/v1/bridge/status", None, timeout)
+        except OSError as e:
+            raise CloudError("cloud_unreachable") from e
+        if status == 200 and isinstance(body, dict):
+            return body
+        if status == 401:
+            raise CloudError("device_revoked", status)
+        raise CloudError("status_unavailable", status)
+
+    def revoke(self, timeout: float = 10.0) -> bool:
+        """通知云端撤销本设备；令牌仍需本机侧删除。"""
+        try:
+            status, _ = self._transport("POST", "/v1/bridge/revoke", None, timeout)
+        except OSError as e:
+            raise CloudError("cloud_unreachable") from e
+        if status in (200, 204):
+            return True
+        raise CloudError("revoke_failed", status)
