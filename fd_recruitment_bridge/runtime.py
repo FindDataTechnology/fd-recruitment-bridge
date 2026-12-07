@@ -136,7 +136,7 @@ def run(*, client: CloudClient, device_id: str, once: bool = False,
             result = execute_intent(intent, device_id=device_id, boss_bin=boss_bin,
                                     data_dir=data_dir, runner=runner)
             try:
-                client.report(intent["intent_id"], result)
+                client.report(intent.get("intent_id", ""), result)
             except CloudError as e:
                 return 2
             last_used[source] = clock()

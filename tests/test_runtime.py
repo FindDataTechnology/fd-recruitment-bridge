@@ -8,8 +8,6 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-import httpx
-
 from fd_recruitment_bridge import adapters, runtime
 from fd_recruitment_bridge.cloud import CloudClient, CloudError
 
@@ -206,27 +204,25 @@ class BossAdapter(unittest.TestCase):
 
 
 def mock_client(handler):
-    """把 httpx.MockTransport 接到 CloudClient 的 (method, path, body, timeout) 签名。"""
-    mock = httpx.MockTransport(handler)
+    """handler(method, path, body) -> (status, parsed_body)，走 CloudClient 的注入传输，不碰网络。"""
     seen = []
 
     def transport(method, path, body, timeout):
-        req = httpx.Request(method, "https://bridge.test" + path, json=body)
-        resp = mock.handle_request(req)
-        seen.append((method, path, timeout, req.content))
-        return resp.status_code, (json.loads(resp.content) if resp.content else None)
+        status, payload = handler(method, path, body)
+        seen.append((method, path, timeout, body))
+        return status, payload
 
-    return CloudClient("https://bridge.test", "tok", transport), seen
+    return CloudClient("https://bridge.test", "tok", transport=transport), seen
 
 
 class MockTransportClaimLoop(unittest.TestCase):
     def test_204_backoff_sequence(self):
         n = 0
 
-        def handler(request):
+        def handler(_method, _path, _body):
             nonlocal n
             n += 1
-            return httpx.Response(204) if n <= 6 else httpx.Response(500, json={})
+            return (204, None) if n <= 6 else (500, {})
 
         client, seen = mock_client(handler)
         sleeps: list[float] = []
@@ -236,10 +232,10 @@ class MockTransportClaimLoop(unittest.TestCase):
         self.assertTrue(all(timeout == 25.0 for _, _, timeout, _ in seen))
 
     def test_intent_arrival_dispatches_and_reports(self):
-        def handler(request):
-            if request.url.path.endswith("/claim"):
-                return httpx.Response(200, json=intent())
-            return httpx.Response(200, json={"status": "ok"})
+        def handler(_method, path, _body):
+            if path.endswith("/claim"):
+                return 200, intent()
+            return 200, {"status": "ok"}
 
         client, seen = mock_client(handler)
         runner = runner_returning(envelope())
@@ -249,44 +245,73 @@ class MockTransportClaimLoop(unittest.TestCase):
         self.assertEqual([(m, p) for m, p, _, _ in seen],
                          [("POST", "/v1/bridge/intents/claim"),
                           ("POST", "/v1/bridge/intents/int-1/result")])
-        self.assertEqual(json.loads(seen[1][3])["outcome"], "submitted")
+        self.assertEqual(seen[1][3]["outcome"], "submitted")
+
+    def test_401_revoked_stops(self):
+        client, seen = mock_client(lambda *_: (401, {"error": "revoked"}))
+        code = runtime.run(client=client, device_id=DEVICE, sleep=lambda _s: None)
+        self.assertEqual(code, 2)
+        self.assertEqual(len(seen), 1)
+
+    def test_409_write_disabled_stops(self):
+        client, seen = mock_client(lambda *_: (409, {"error": "off"}))
+        code = runtime.run(client=client, device_id=DEVICE, sleep=lambda _s: None)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(seen), 1)
 
     def test_invalid_structure_not_executed(self):
         bad = intent()
         del bad["payload_hash"]
 
-        def handler(request):
-            if request.url.path.endswith("/claim"):
-                return httpx.Response(200, json=bad)
-            return httpx.Response(200, json={})
+        def handler(_method, path, _body):
+            if path.endswith("/claim"):
+                return 200, bad
+            return 200, {}
 
         client, seen = mock_client(handler)
         runner = runner_returning(envelope())
         code = runtime.run(client=client, device_id=DEVICE, once=True, runner=runner)
         self.assertEqual(code, 0)
         self.assertEqual(runner.calls, [])
-        self.assertEqual(json.loads(seen[1][3])["error_code"], "invalid_intent")
+        self.assertEqual(seen[1][3]["error_code"], "invalid_intent")
+
+    def test_missing_fields_reported_without_subprocess(self):
+        bad = intent()
+        del bad["intent_id"]
+
+        def handler(_method, path, _body):
+            if path.endswith("/claim"):
+                return 200, bad
+            return 200, {}
+
+        client, seen = mock_client(handler)
+        runner = runner_returning(envelope())
+        code = runtime.run(client=client, device_id=DEVICE, once=True, runner=runner)
+        self.assertEqual(code, 0)
+        self.assertEqual(runner.calls, [])
+        self.assertEqual(seen[1][1], "/v1/bridge/intents//result")
+        self.assertEqual(seen[1][3]["error_code"], "invalid_intent")
 
     def test_bad_hash_not_executed(self):
         bad = intent(payload={"answers": {"why": "tampered"}})
 
-        def handler(request):
-            if request.url.path.endswith("/claim"):
-                return httpx.Response(200, json=bad)
-            return httpx.Response(200, json={})
+        def handler(_method, path, _body):
+            if path.endswith("/claim"):
+                return 200, bad
+            return 200, {}
 
         client, seen = mock_client(handler)
         runner = runner_returning(envelope())
         runtime.run(client=client, device_id=DEVICE, once=True, runner=runner)
         self.assertEqual(runner.calls, [])
-        self.assertEqual(json.loads(seen[1][3])["error_code"], "confirmation_invalid")
+        self.assertEqual(seen[1][3]["error_code"], "confirmation_invalid")
 
     def test_sigint_clean_exit(self):
         before = signal.getsignal(signal.SIGINT)
 
-        def handler(request):
+        def handler(_method, _path, _body):
             os.kill(os.getpid(), signal.SIGINT)
-            return httpx.Response(204)
+            return 204, None
 
         client, seen = mock_client(handler)
         sleeps: list[float] = []
@@ -299,11 +324,11 @@ class MockTransportClaimLoop(unittest.TestCase):
     def test_sigterm_finishes_current_round(self):
         before = signal.getsignal(signal.SIGTERM)
 
-        def handler(request):
-            if request.url.path.endswith("/claim"):
+        def handler(_method, path, _body):
+            if path.endswith("/claim"):
                 os.kill(os.getpid(), signal.SIGTERM)
-                return httpx.Response(200, json=intent())
-            return httpx.Response(200, json={})
+                return 200, intent()
+            return 200, {}
 
         client, seen = mock_client(handler)
         runner = runner_returning(envelope())
