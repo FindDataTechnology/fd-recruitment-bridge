@@ -7,7 +7,7 @@ import sys
 
 from . import __version__
 from .cloud import CloudClient
-from .runtime import run
+from .runtime import run, signal_stop
 
 
 def run_cmd(argv: list[str] | None = None) -> int:
@@ -36,8 +36,9 @@ def run_cmd(argv: list[str] | None = None) -> int:
         print("config_required: set FD_BRIDGE_BASE_URL / FD_BRIDGE_TOKEN / FD_BRIDGE_DEVICE_ID",
               file=sys.stderr)
         return 2
-    return run(client=CloudClient(args.base_url, token), device_id=device_id,
-               once=args.once, boss_bin=args.boss_bin, data_dir=args.data_dir)
+    with signal_stop() as stop:
+        return run(client=CloudClient(args.base_url, token), device_id=device_id,
+                   once=args.once, boss_bin=args.boss_bin, data_dir=args.data_dir, stop=stop)
 
 
 def main() -> None:
