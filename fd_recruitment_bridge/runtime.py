@@ -13,6 +13,7 @@ from typing import Any, Callable
 
 from . import adapters
 from .cloud import CloudClient, CloudError
+from .linkedin_mcp import McpAuthError, McpError, McpToolError
 
 BACKOFF = (1, 2, 5, 10, 30)
 
@@ -60,8 +61,31 @@ def _execute_boss(intent: dict, *, boss_bin: str, data_dir: str,
                    source_tool="boss", source_tool_version=version)
 
 
+def _execute_linkedin(intent: dict, *, adapter: Any) -> dict:
+    """领英：预览 + Easy Apply 提交。adapter 为 None 时保持未接线。"""
+    if adapter is None:
+        return _result(intent, "failed", "tool_not_implemented", source_tool="linkedin")
+    answers = (intent.get("payload") or {}).get("answers")
+    try:
+        outcome, error_code, evidence = adapter.execute(
+            intent.get("job_id", ""), answers)
+    except FileNotFoundError:
+        return _result(intent, "failed", "tool_not_installed", source_tool="linkedin")
+    except McpAuthError:
+        return _result(intent, "failed", "auth_required", source_tool="linkedin")
+    except McpToolError as e:
+        return _result(intent, "unknown", "tool_error", source_tool="linkedin",
+                       source_tool_version=adapter.version)
+    except McpError:
+        return _result(intent, "unknown", "transport_error", source_tool="linkedin",
+                       source_tool_version=adapter.version)
+    return _result(intent, outcome, error_code, evidence=evidence,
+                   source_tool="linkedin", source_tool_version=adapter.version)
+
+
 def execute_intent(intent: dict, *, device_id: str, boss_bin: str = "boss",
-                   data_dir: str = "", runner: Callable[..., Any] = subprocess.run) -> dict:
+                   data_dir: str = "", runner: Callable[..., Any] = subprocess.run,
+                   linkedin_adapter: Any = None) -> dict:
     """校验并执行一个已确认意图。任何校验失败都回传结构化结果，不启动子进程。"""
     if intent.get("device_id") != device_id:
         return _result(intent, "failed", "device_mismatch")
@@ -75,12 +99,15 @@ def execute_intent(intent: dict, *, device_id: str, boss_bin: str = "boss",
         return _result(intent, "failed", "confirmation_invalid")
     if source == "boss":
         return _execute_boss(intent, boss_bin=boss_bin, data_dir=data_dir, runner=runner)
+    if source == "linkedin":
+        return _execute_linkedin(intent, adapter=linkedin_adapter)
     return _result(intent, "failed", "tool_not_implemented", source_tool=source)
 
 
 def run(*, client: CloudClient, device_id: str, once: bool = False,
         cooldown: float = 60.0, boss_bin: str = "boss", data_dir: str = "",
         runner: Callable[..., Any] = subprocess.run,
+        linkedin_adapter: Any = None,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic) -> int:
     """返回退出码：0 正常停止（含云端关写/--once/空转退出），2 错误。"""
@@ -103,7 +130,8 @@ def run(*, client: CloudClient, device_id: str, once: bool = False,
         if wait > 0:
             sleep(wait)
         result = execute_intent(intent, device_id=device_id, boss_bin=boss_bin,
-                                data_dir=data_dir, runner=runner)
+                                data_dir=data_dir, runner=runner,
+                                linkedin_adapter=linkedin_adapter)
         try:
             client.report(intent["intent_id"], result)
         except CloudError as e:
