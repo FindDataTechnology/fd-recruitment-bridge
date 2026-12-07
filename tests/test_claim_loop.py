@@ -172,7 +172,8 @@ class IntentDelivery(unittest.TestCase):
                                device_id=DEVICE, sleep=lambda _s: None, runner=runner,
                                once=True, stop=stop)
         self.assertEqual(code, 0)
-        self.assertEqual(runner.calls[0][-3:], ["apply", "sec_1", "job_1"])
+        apply_calls = [c for c in runner.calls if "apply" in c]
+        self.assertEqual(apply_calls[0][-3:], ["apply", "sec_1", "job_1"])
         result_path = [c[1] for c in transport.calls if c[1].endswith("/result")][0]
         self.assertEqual(result_path, f"/v1/bridge/intents/int-1/result")
 
@@ -277,7 +278,9 @@ class GracefulExit(unittest.TestCase):
                                device_id=DEVICE, once=True, sleep=lambda _s: None,
                                runner=runner, stop=stop)
         self.assertEqual(code, 0)
-        self.assertEqual(len(runner.calls), 1)
+        # §4.2 precheck adds a read-only `boss status` before the apply.
+        apply_calls = [c for c in runner.calls if "apply" in c]
+        self.assertEqual(len(apply_calls), 1)
 
 
 class ValidationHook(unittest.TestCase):
