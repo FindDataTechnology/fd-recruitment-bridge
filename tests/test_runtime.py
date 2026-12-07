@@ -122,9 +122,12 @@ class ClaimLoop(unittest.TestCase):
         self.assertEqual(r.calls, [])
         self.assertEqual(client.reports[0][1]["error_code"], "confirmation_invalid")
 
-    def test_linkedin_not_implemented(self):
+    def test_linkedin_client_factory_required(self):
+        # With no factory injected, a linkedin intent must fail closed with a
+        # code naming the missing seam — not the older generic
+        # `tool_not_implemented`, which would hide that the path exists.
         _, client = self._run(FakeClient([intent(source="linkedin", job_id="ln_1")]))
-        self.assertEqual(client.reports[0][1]["error_code"], "tool_not_implemented")
+        self.assertEqual(client.reports[0][1]["error_code"], "linkedin_client_factory_required")
 
     def test_cooldown_waits_between_same_source(self):
         sleeps: list[float] = []
