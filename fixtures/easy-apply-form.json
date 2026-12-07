@@ -1,0 +1,20 @@
+{
+  "job_id": "4252026496",
+  "apply": {
+    "type": "easy_apply"
+  },
+  "form": {
+    "complete": true,
+    "steps": [
+      {
+        "fields": [
+          {"label": "Email address", "type": "text", "required": true},
+          {"label": "Are you authorized to work in this country?", "type": "radio",
+           "required": true, "options": ["Yes", "No"]},
+          {"label": "Which languages do you speak?", "type": "checkbox",
+           "required": false, "options": ["English", "Mandarin"]}
+        ]
+      }
+    ]
+  }
+}
