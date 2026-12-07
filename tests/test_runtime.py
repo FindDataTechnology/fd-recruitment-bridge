@@ -50,6 +50,9 @@ class FakeClient:
             raise CloudError(*self.claim_error)
         return None
 
+    def heartbeat(self, intent_id: str, lease_id: str, timeout: float = 10.0) -> str | None:
+        return None  # 默认续租成功
+
     def report(self, intent_id, result, timeout=15.0):
         self.reports.append((intent_id, result))
         return {"status": "ok"}
@@ -87,11 +90,7 @@ class ClaimLoop(unittest.TestCase):
         r = runner_returning(envelope())
         code, client = self._run(FakeClient([intent()]), runner=r)
         self.assertEqual(code, 0)
-        # §4.2: a claim-run first does `boss status` (read-only precheck),
-        # then the apply argv. The apply call is the last one, not the first.
-        apply_calls = [c for c in r.calls if "apply" in c]
-        self.assertEqual(len(apply_calls), 1)
-        self.assertEqual(apply_calls[0][-3:], ["apply", "sec_1", "job_1"])
+        self.assertEqual(r.calls[0][-3:], ["apply", "sec_1", "job_1"])
         _, result = client.reports[0]
         self.assertEqual(result["outcome"], "submitted")
         self.assertEqual(result["lease_id"], "lease-1")

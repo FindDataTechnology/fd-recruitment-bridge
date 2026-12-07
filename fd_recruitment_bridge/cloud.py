@@ -58,6 +58,17 @@ class CloudClient:
             return body
         raise CloudError(CLOUD_STOP_CODES.get(status, "claim_failed"), status)
 
+    def heartbeat(self, intent_id: str, lease_id: str, timeout: float = 10.0) -> str | None:
+        """续租心跳。200 = OK, 409 = lease_expired 或 already_recorded。"""
+        status, body = self._transport(
+            "POST", f"/v1/bridge/intents/{intent_id}/heartbeat",
+            {"lease_id": lease_id}, timeout)
+        if status in (200, 201) and isinstance(body, dict):
+            return None
+        if status == 409 and isinstance(body, dict):
+            return body.get("error", "lease_expired")
+        raise CloudError("heartbeat_failed", status)
+
     def report(self, intent_id: str, result: dict, timeout: float = 15.0) -> dict:
         """回传结果。重复回传由服务端返回 already_recorded，不重试。"""
         status, body = self._transport(
@@ -65,42 +76,3 @@ class CloudClient:
         if status in (200, 201, 409) and isinstance(body, dict):
             return body
         raise CloudError("report_failed", status)
-
-    def pair(self, code: str, timeout: float = 15.0) -> dict:
-        """用一次性配对码换取设备凭证。明文 token 只在本次响应出现，随后只存本机。"""
-        try:
-            status, body = self._transport(
-                "POST", "/v1/bridge/pair", {"code": code}, timeout)
-        except OSError as e:
-            raise CloudError("cloud_unreachable") from e
-        if status in (200, 201) and isinstance(body, dict) and body.get("token"):
-            return body
-        if status == 409:
-            raise CloudError("pairing_code_used", status)
-        if status == 410:
-            raise CloudError("pairing_code_expired", status)
-        if status in (400, 401, 404):
-            raise CloudError("pairing_code_invalid", status)
-        raise CloudError("pair_failed", status)
-
-    def probe(self, timeout: float = 5.0) -> dict:
-        """GET 设备状态。网络不可达抛 cloud_unreachable，如实上报不假装在线。"""
-        try:
-            status, body = self._transport("GET", "/v1/bridge/status", None, timeout)
-        except OSError as e:
-            raise CloudError("cloud_unreachable") from e
-        if status == 200 and isinstance(body, dict):
-            return body
-        if status == 401:
-            raise CloudError("device_revoked", status)
-        raise CloudError("status_unavailable", status)
-
-    def revoke(self, timeout: float = 10.0) -> bool:
-        """通知云端撤销本设备；令牌仍需本机侧删除。"""
-        try:
-            status, _ = self._transport("POST", "/v1/bridge/revoke", None, timeout)
-        except OSError as e:
-            raise CloudError("cloud_unreachable") from e
-        if status in (200, 204):
-            return True
-        raise CloudError("revoke_failed", status)
