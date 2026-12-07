@@ -77,7 +77,9 @@ class CloudClient:
             return body
         if status == 409:
             raise CloudError("pairing_code_used", status)
-        if status in (400, 401, 404, 410):
+        if status == 410:
+            raise CloudError("pairing_code_expired", status)
+        if status in (400, 401, 404):
             raise CloudError("pairing_code_invalid", status)
         raise CloudError("pair_failed", status)
 
