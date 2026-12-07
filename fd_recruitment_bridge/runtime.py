@@ -36,8 +36,37 @@ def _result(intent: dict, outcome: str, error_code: str | None, *,
     }
 
 
+def _boss_read(argv: list[str], runner: Callable[..., Any]) -> tuple[dict | None, str | None]:
+    """只读 BOSS 命令 -> (信封, 错误码)。"""
+    try:
+        proc = runner(argv, capture_output=True, text=True, timeout=60)
+    except FileNotFoundError:
+        return None, "tool_not_installed"
+    except subprocess.TimeoutExpired:
+        return None, "TIMEOUT"
+    try:
+        return adapters.parse_envelope(proc.stdout), None
+    except ValueError:
+        return None, "UNPARSEABLE"
+
+
 def _execute_boss(intent: dict, *, boss_bin: str, data_dir: str,
                   runner: Callable[..., Any]) -> dict:
+    # §4.2 预检：先跑 boss status，鉴权/风险锁直接停，不开 apply。
+    status, err = _boss_read(adapters.boss_status_argv(boss_bin, data_dir), runner)
+    if err:
+        return _result(intent, "failed", err, source_tool="boss")
+    reason = adapters.map_boss_precheck(status)
+    if reason:
+        outcome = "blocked" if reason == "blocked_risk" else "failed"
+        return _result(intent, outcome, reason, source_tool="boss")
+    # §4.7 attempts>0 重排前查已投，命中则不再 apply。
+    if (intent.get("attempts") or 0) > 0:
+        delivered, err = _boss_read(adapters.boss_deliver_argv(boss_bin, data_dir), runner)
+        if err:
+            return _result(intent, "failed", err, source_tool="boss")
+        if intent.get("job_id") in adapters.delivered_job_ids(delivered):
+            return _result(intent, "already_applied", None, source_tool="boss")
     try:
         argv = adapters.build_boss_argv(
             boss_bin, data_dir, intent.get("security_id", ""), intent.get("job_id", ""))
@@ -50,8 +79,8 @@ def _execute_boss(intent: dict, *, boss_bin: str, data_dir: str,
     except subprocess.TimeoutExpired:
         return _result(intent, "unknown", "TIMEOUT", source_tool="boss")
     try:
-        envelope = json.loads(proc.stdout)
-    except (ValueError, TypeError):
+        envelope = adapters.parse_envelope(proc.stdout)
+    except ValueError:
         return _result(intent, "unknown", "UNPARSEABLE", source_tool="boss")
     outcome, error_code = adapters.map_boss_outcome(envelope)
     version = str(envelope.get("schema_version", ""))
