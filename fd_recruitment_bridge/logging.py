@@ -21,6 +21,17 @@ SENSITIVE_KEYS = frozenset({
     "confirmation_token", "payload_hash", "lease_id",
 })
 
+# JSON 键值对："sensitive_key": "value" → "sensitive_key": "***MASKED***"
+_SENSITIVE_KV_RE = re.compile(
+    r'([{,]\s*"(' + "|".join(SENSITIVE_KEYS) + r')"\s*:\s*)"[^"]*"',
+    re.IGNORECASE,
+)
+# Cookie header: Cookie: name=value → Cookie: name=***
+_COOKIE_HEADER_RE = re.compile(
+    r'(Cookie:\s+)([^\r\n]+)', re.IGNORECASE)
+# Bearer token: Bearer xxxx → Bearer ***
+_BEARER_RE = re.compile(r'(Bearer\s+)([A-Za-z0-9._\-]+)', re.IGNORECASE)
+
 
 class PIIMaskingFilter(logging.Filter):
     """日志记录脱敏过滤器：对 msg 和 args 中的敏感字段做打码。"""
@@ -47,8 +58,12 @@ class PIIMaskingFilter(logging.Filter):
         text = PHONE_RE.sub(lambda m: m.group(1)[:3] + "****" + m.group(1)[-4:], text)
         # 邮箱：保留用户名前3字符 + ***@domain
         text = EMAIL_RE.sub(lambda m: m.group(1)[:3] + "***@" + m.group(2), text)
-        # 敏感键的值：尝试匹配 "key": "value" 或 key=value 形式
-        # 这里做简单的键值对脱敏，实际日志中多为结构化字段
+        # JSON 敏感键值对："answer": "xxx" → "answer": "***MASKED***"
+        text = _SENSITIVE_KV_RE.sub(r'\1"***MASKED***"', text)
+        # Cookie header
+        text = _COOKIE_HEADER_RE.sub(r'\1***MASKED***', text)
+        # Bearer token
+        text = _BEARER_RE.sub(r'\1***MASKED***', text)
         return text
 
 
