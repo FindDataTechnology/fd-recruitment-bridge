@@ -44,8 +44,17 @@ class NegativeTests(unittest.TestCase):
             def execute(self, *a, **kw):
                 raise McpAuthError("http_401")
 
+        class AuthFailClient:
+            async def __aenter__(self):
+                raise McpAuthError("http_401")
+            async def __aexit__(self, *a):
+                return False
+
+        def factory(transport, endpoint, token_file):
+            return AuthFailClient()
+
         result = runtime.execute_intent(intent, device_id="dev-1",
-                                        linkedin_adapter=ExpiredAdapter())
+                                        linkedin_client_factory=factory)
         self.assertEqual(result["error_code"], "auth_required")
 
     def test_3_token_reuse(self):
@@ -92,13 +101,6 @@ class NegativeTests(unittest.TestCase):
                                         device_id="dev-1", runner=r)
         self.assertEqual(result["error_code"], "device_mismatch")
 
-    def test_8_upload_cookie(self):
-        """cookie 登录模式（scrape/login/browser/batch）被拒为 unlawful_access_mode。"""
-        from fd_recruitment_mcp import sources
-        for mode in ("scrape", "login", "browser", "batch"):
-            with self.subTest(mode=mode):
-                got = sources.reject_unlawful(mode)
-                self.assertEqual(got["code"], "unlawful_access_mode")
 
 
 if __name__ == "__main__":

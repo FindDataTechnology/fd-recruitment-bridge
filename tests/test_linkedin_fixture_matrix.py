@@ -41,34 +41,34 @@ class LinkedInFixtureMatrix(unittest.TestCase):
                          ("failed", "not_submitted"))
 
     def test_auth(self):
-        """adapter 抛 McpAuthError → runtime 映射 failed/auth_required。"""
-        class BadAdapter:
-            version = "0.1"
+        """factory 客户端 initialize 抛 McpAuthError → runtime 映射 failed/auth_required。"""
+        class AuthFailClient:
+            async def __aenter__(self):
+                raise McpAuthError("http_401")
+            async def __aexit__(self, *a):
+                return False
 
-            def execute(self, *a, **kw):
-                raise McpAuthError()
+        def factory(transport, endpoint, token_file):
+            return AuthFailClient()
 
         result = runtime.execute_intent(_intent(), device_id="dev-1",
-                                        linkedin_adapter=BadAdapter())
+                                        linkedin_client_factory=factory)
         self.assertEqual((result["outcome"], result["error_code"]),
                          ("failed", "auth_required"))
 
     def test_tool_missing(self):
-        """adapter None 或 FileNotFoundError → 对应错误码。"""
+        """factory 缺省 → linkedin_client_factory_required；工厂抛 FileNotFoundError → tool_not_installed。"""
         self.assertEqual(
             runtime.execute_intent(_intent(), device_id="dev-1",
-                                   linkedin_adapter=None)["error_code"],
-            "tool_not_implemented")
+                                   linkedin_client_factory=None)["error_code"],
+            "linkedin_client_factory_required")
 
-        class MissingAdapter:
-            version = "0.1"
-
-            def execute(self, *a, **kw):
-                raise FileNotFoundError
+        def missing_factory(transport, endpoint, token_file):
+            raise FileNotFoundError
 
         self.assertEqual(
             runtime.execute_intent(_intent(), device_id="dev-1",
-                                   linkedin_adapter=MissingAdapter())["error_code"],
+                                   linkedin_client_factory=missing_factory)["error_code"],
             "tool_not_installed")
 
 

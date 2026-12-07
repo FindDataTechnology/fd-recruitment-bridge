@@ -16,6 +16,7 @@ from typing import Any, Callable, Iterator
 from . import adapters
 from .cloud import CloudClient, CloudError
 from .lease import LeaseGuard
+from .linkedin_mcp import McpError
 from .logging import get_logger, setup_logging
 
 BACKOFF = (1, 2, 5, 10, 30)
@@ -188,6 +189,9 @@ def _execute_linkedin(intent: dict, *, linkedin_client_factory: Callable,
         return _result(intent, "failed", "tool_not_installed", source_tool="linkedin")
     except PermissionError as e:
         return _result(intent, "failed", f"token_file_error: {e}", source_tool="linkedin")
+    except McpError as e:
+        # §8.5 领英 MCP 错误码直通（McpAuthError 子类 code=auth_required）
+        return _result(intent, "failed", str(e.code), source_tool="linkedin")
     except RuntimeError as e:
         return _result(intent, "failed", f"mcp_error: {e}", source_tool="linkedin")
     except Exception as e:
