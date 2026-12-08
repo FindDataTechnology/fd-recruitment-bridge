@@ -38,7 +38,9 @@ def test_apply_already_applied_never_clicks():
     def runner(script):
         calls["n"] += 1
         return {"clicked": None, "before": {"text": "该职位已投递"},
-                "after": {"url": "u", "text": "该职位已投递"}}
+                "afterGreet": {"url": "u", "text": "该职位已投递"},
+                "resumeClicked": False,
+                "afterSend": {"url": "u", "text": "该职位已投递"}}
 
     env = boss_ui.BossUiClient(runner).apply("sid", "jid")
     assert env["ok"] is False and env["error"]["code"] == "ALREADY_APPLIED"
@@ -47,8 +49,51 @@ def test_apply_already_applied_never_clicks():
 
 def test_apply_submitted_only_on_visible_success():
     def runner(script):
-        return {"clicked": "投递简历", "before": {"text": "职位详情"},
-                "after": {"url": "u", "text": "投递成功，等待对方回复"}}
+        return {"clicked": "立即沟通", "before": {"text": "职位详情"},
+                "afterGreet": {"url": "https://www.zhipin.com/web/geek/chat",
+                               "text": "聊天\n发简历"},
+                "resumeClicked": True, "confirmClicked": True, "popoverGone": True,
+                "afterSend": {"url": "https://www.zhipin.com/web/geek/chat",
+                              "text": "简历已发送，等待对方回复"}}
+
+    env = boss_ui.BossUiClient(runner).apply("sid", "jid")
+    assert env["ok"] is True and env["data"]["status"] == "APPLIED"
+
+
+def test_apply_final_confirm_popover_is_required():
+    """只点「发简历」不点最终「确定」→ unknown；未回复岗位的按钮就是这种状态。"""
+    def runner(script):
+        return {"clicked": "继续沟通", "before": {"text": "职位详情"},
+                "afterGreet": {"url": "https://www.zhipin.com/web/geek/chat", "text": "聊天\n发简历"},
+                "resumeClicked": True, "confirmClicked": False, "popoverGone": True,
+                "afterSend": {"url": "https://www.zhipin.com/web/geek/chat", "text": "聊天\n发简历"}}
+
+    env = boss_ui.BossUiClient(runner).apply("sid", "jid")
+    assert env["ok"] is False and env["error"]["code"] == "ACTION_UNCONFIRMED"
+    assert env["error"]["details"]["resume_clicked"] is True
+
+
+def test_apply_confirm_popover_gone_counts_as_applied():
+    """点「确定」且气泡消失即视为真实发送；不依赖页面出现特定成功文案。"""
+    def runner(script):
+        return {"clicked": "继续沟通", "before": {"text": "职位详情"},
+                "afterGreet": {"url": "https://www.zhipin.com/web/geek/chat", "text": "聊天\n发简历"},
+                "resumeClicked": True, "confirmClicked": True, "popoverGone": True,
+                "afterSend": {"url": "https://www.zhipin.com/web/geek/chat", "text": "聊天\n您好"}}
+
+    env = boss_ui.BossUiClient(runner).apply("sid", "jid")
+    assert env["ok"] is True and env["data"]["confirm_clicked"] is True
+    assert env["data"]["popover_gone"] is True
+
+
+def test_apply_confirm_true_overrides_resume_flag_false_negative():
+    """真实指针点击「发简历」可能在气泡打开后抛 ambiguous，resumeClicked 假阴性；
+    但「确定」点到即证明发简历已发生，不能因此落 unknown。"""
+    def runner(script):
+        return {"clicked": "继续沟通", "before": {"text": "职位详情"},
+                "afterGreet": {"url": "https://www.zhipin.com/web/geek/chat", "text": "聊天\n发简历"},
+                "resumeClicked": False, "confirmClicked": True, "popoverGone": True,
+                "afterSend": {"url": "https://www.zhipin.com/web/geek/chat", "text": "聊天\n简历"}}
 
     env = boss_ui.BossUiClient(runner).apply("sid", "jid")
     assert env["ok"] is True and env["data"]["status"] == "APPLIED"
@@ -57,7 +102,9 @@ def test_apply_submitted_only_on_visible_success():
 def test_apply_greeting_is_unconfirmed_not_submitted():
     def runner(script):
         return {"clicked": "立即沟通", "before": {"text": "职位详情"},
-                "after": {"url": "https://www.zhipin.com/web/geek/chat", "text": "聊天"}}
+                "afterGreet": {"url": "https://www.zhipin.com/web/geek/chat", "text": "聊天"},
+                "resumeClicked": False,
+                "afterSend": {"url": "https://www.zhipin.com/web/geek/chat", "text": "聊天"}}
 
     env = boss_ui.BossUiClient(runner).apply("sid", "jid")
     assert env["ok"] is False and env["error"]["code"] == "ACTION_UNCONFIRMED"
@@ -75,6 +122,15 @@ def test_apply_exception_is_unconfirmed_and_runner_called_once():
     assert env["ok"] is False and env["error"]["code"] == "ACTION_UNCONFIRMED"
     assert env["error"]["details"]["replay_safe"] is False
     assert calls["n"] == 1
+
+
+def test_verify_marks_applied_only_on_recorded_message():
+    ok = boss_ui.BossUiClient(lambda s: {"verified": True, "urlNow": "chat"}).verify("sid", "jid")
+    assert ok["ok"] is True and ok["data"]["status"] == "APPLIED"
+
+    missing = boss_ui.BossUiClient(lambda s: {"verified": False, "urlNow": "chat"}).verify("sid", "jid")
+    assert missing["ok"] is False and missing["error"]["code"] == "ACTION_UNCONFIRMED"
+    assert missing["error"]["details"]["replay_safe"] is True
 
 
 def test_main_accepts_bridge_global_flags(monkeypatch, capsys):
