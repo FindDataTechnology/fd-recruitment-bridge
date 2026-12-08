@@ -50,20 +50,25 @@ class BossApplyArgv(unittest.TestCase):
         self.assertNotIn("--delay", argv)
 
     def test_id_injection_blocked(self):
-        bad = ("", None, "a" * 65, "a b", "a;rm", "a/b", "a\\b",
-               "a\nb", "a\tb", "a$b", "a`b", "a|b")
-        for val in bad:
-            for field in ("security_id", "job_id"):
-                with self.subTest(field=field, val=val), \
-                     self.assertRaises(ValueError):
-                    if field == "security_id":
-                        adapters.build_boss_argv("boss", "/d", val, "j")
-                    else:
-                        adapters.build_boss_argv("boss", "/d", "s", val)
+        common_bad = ("", None, "a b", "a;rm", "a\\b", "a\nb", "a\tb",
+                      "a$b", "a`b", "a|b")
+        security_bad = common_bad + ("a/b", "a+b", "a" * 257)
+        job_bad = common_bad + ("a" * 65, "a/b")
+        for val in security_bad:
+            with self.subTest(field="security_id", val=val), \
+                 self.assertRaises(ValueError):
+                adapters.build_boss_argv("boss", "/d", val, "j")
+        for val in job_bad:
+            with self.subTest(field="job_id", val=val), \
+                 self.assertRaises(ValueError):
+                adapters.build_boss_argv("boss", "/d", "s", val)
 
     def test_valid_ids_accepted(self):
         for val in ("a", "abc123", "job_1", "sec-1", "x" * 64, "A-Z_9"):
             adapters.build_boss_argv("boss", "/d", val, val)
+        # 真实 BOSS securityId 是长 base64url（含 ~），必须放行
+        sec = "10NG2Givc2cLP-d1_0svS0c8rS53RMvV-N7MvIzheG_FOWB1VjAuVO2JQOCzsR_tI02PbbW18VVRl2maLvzad5-WeLdMAtHaoBUFF6UI-Y4W9iO4FIYF"
+        adapters.build_boss_argv("boss", "/d", sec, "7ebc7dac06c7189b0nx73dy4EFFU")
 
 
 # --- §4.2 precheck / deliver commands ---------------------------------------

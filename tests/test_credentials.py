@@ -203,3 +203,17 @@ class RevokeCli(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_get_store_preference_file_skips_keychain(monkeypatch):
+    """FD_BRIDGE_CRED_STORE=file 强制 0600 文件，避免无人值守验收弹 Keychain。"""
+    monkeypatch.setenv("FD_BRIDGE_CRED_STORE", "file")
+    s = get_store("/tmp/cred-test", system="darwin", which=lambda _: "/usr/bin/security")
+    assert isinstance(s, FileStore)
+    assert s.path.endswith("/tmp/cred-test/credentials.json")
+
+
+def test_get_store_default_still_prefers_keychain():
+    s = get_store("", system="darwin", which=lambda _: "/usr/bin/security",
+                  keyring_mod=False)
+    assert isinstance(s, KeychainStore)

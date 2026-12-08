@@ -60,13 +60,14 @@ class BossCommandShape(unittest.TestCase):
                 adapters.build_boss_argv("boss", "/tmp/d", "sec_1", "job_1", delay=bad)
 
     def test_injection_both_ids_never_reaches_runner(self):
-        bad_values = ("job 1", "job;rm", "job/1", "job_1\n", "a" * 65, "", None)
-        for bad in bad_values:
-            for field in ("security_id", "job_id"):
-                with self.subTest(field=field, value=bad), self.assertRaises(ValueError):
-                    adapters.build_boss_argv("boss", "/tmp/d", bad, "job_1") \
-                        if field == "security_id" else \
-                        adapters.build_boss_argv("boss", "/tmp/d", "sec_1", bad)
+        security_bad = ("job 1", "job;rm", "job/1", "job_1\n", "a" * 257, "", None)
+        job_bad = ("job 1", "job;rm", "job/1", "job_1\n", "a" * 65, "", None)
+        for bad in security_bad:
+            with self.subTest(field="security_id", value=bad), self.assertRaises(ValueError):
+                adapters.build_boss_argv("boss", "/tmp/d", bad, "job_1")
+        for bad in job_bad:
+            with self.subTest(field="job_id", value=bad), self.assertRaises(ValueError):
+                adapters.build_boss_argv("boss", "/tmp/d", "sec_1", bad)
         calls = []
         def runner(argv, **kw):
             calls.append(argv)

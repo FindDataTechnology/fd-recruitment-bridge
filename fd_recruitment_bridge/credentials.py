@@ -144,10 +144,26 @@ class KeyringStore:
 
 def get_store(data_dir: str = "", *, system: str | None = None,
               which: Callable[[str], str | None] | None = None,
-              keyring_mod: Any = None) -> FileStore | KeychainStore | KeyringStore:
-    """按平台挑选存储：macOS security > keyring > 0600 文件。可注入以便单测。"""
+              keyring_mod: Any = None, preference: str | None = None) -> FileStore | KeychainStore | KeyringStore:
+    """按平台挑选存储：macOS security > keyring > 0600 文件。可注入以便单测。
+
+    `FD_BRIDGE_CRED_STORE=file|keychain|keyring` 可强制指定，便于无人值守/
+    一次性验收避免 Keychain 授权弹窗；非法值按默认策略。
+    """
     system = system or sys.platform
     which = which or (lambda name: __import__("shutil").which(name))
+    preference = (preference if preference is not None
+                  else os.environ.get("FD_BRIDGE_CRED_STORE", "")).lower()
+    if preference == "file":
+        return FileStore(data_dir)
+    if preference == "keychain" and system == "darwin" and which("security"):
+        return KeychainStore()
+    if preference == "keyring":
+        try:
+            import keyring as keyring_mod  # type: ignore[no-redef]
+        except ImportError:
+            return FileStore(data_dir)
+        return KeyringStore(keyring_mod)
     if system == "darwin" and which("security"):
         return KeychainStore()
     if keyring_mod is False:  # 显式声明「无 keyring」

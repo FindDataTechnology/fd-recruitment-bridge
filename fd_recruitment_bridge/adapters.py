@@ -9,7 +9,9 @@ from typing import Any, Iterator
 ALLOWED = {"boss": "apply", "linkedin": "submit_easy_apply"}
 
 # security_id / job_id 注入闸：只允许 URL 安全字符。
+# BOSS 的 securityId 是长 base64url（可含 ~），不能按 64 字符短 ID 限制。
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+SECURITY_ID_RE = re.compile(r"^[A-Za-z0-9_~-]{1,256}$")
 
 # BOSS --delay 允许区间（秒）。
 DELAY_RANGE = (30, 60)
@@ -123,10 +125,12 @@ def iter_saved_jobs(result: dict[str, Any] | list) -> Iterator[dict[str, Any]]:
 def build_boss_argv(boss_bin: str, data_dir: str, security_id: str, job_id: str,
                     *, delay: int | None = None) -> list[str]:
     """argv 数组，绝不经过 shell。非法 id 抛 ValueError（不启动子进程）。"""
-    for value in (security_id, job_id):
-        # fullmatch 而非 match：$ 在 match 下允许尾部换行混入 argv。
-        if not ID_RE.fullmatch(value or ""):
-            raise ValueError("invalid_job_id")
+    # securityId 是长 base64url（可含 ~），job_id 仍是短 ID；两者都只放行
+    # URL 安全字符。fullmatch 而非 match：$ 在 match 下允许尾部换行混入 argv。
+    if not security_id or not SECURITY_ID_RE.fullmatch(security_id):
+        raise ValueError("invalid_security_id")
+    if not job_id or not ID_RE.fullmatch(job_id):
+        raise ValueError("invalid_job_id")
     argv = [boss_bin, "--json", "--data-dir", data_dir]
     if delay is not None:
         if not DELAY_RANGE[0] <= delay <= DELAY_RANGE[1]:

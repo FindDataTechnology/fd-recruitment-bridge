@@ -17,6 +17,7 @@ dependencies = [
 
 [project.scripts]
 fd-recruitment-bridge = "fd_recruitment_bridge.cli:main"
+fd-boss-ui = "fd_recruitment_bridge.boss_ui:main"
 
 [tool.setuptools.dynamic]
 version = { attr = "fd_recruitment_bridge.__version__" }

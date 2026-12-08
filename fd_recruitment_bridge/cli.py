@@ -8,7 +8,6 @@ import sys
 from . import __version__, adapters
 from .cloud import CloudClient, CloudError
 from .credentials import CredentialError, Credentials, get_store, status_lines
-from .linkedin_mcp import build_adapter_from_env
 from .runtime import run
 
 
@@ -134,7 +133,7 @@ def run_cmd(argv: list[str] | None = None) -> int:
         return 2
     return run(client=CloudClient(args.base_url, token), device_id=device_id,
                once=args.once, boss_bin=args.boss_bin, data_dir=args.data_dir,
-               linkedin_adapter=build_adapter_from_env())
+               linkedin_client_factory=None)
 
 
 def main() -> None:

@@ -1,0 +1,14 @@
+#!/opt/homebrew/bin/python3
+"""BOSS UI 执行器入口：给 bridge `--boss-bin` 用，保持 argv 数组调用。
+
+安装后也可用 console script `fd-boss-ui`；此包装脚本只用于本机验收，
+把仓库目录加入 sys.path，避免依赖 pip install。
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from fd_recruitment_bridge.boss_ui import main
+
+raise SystemExit(main())
