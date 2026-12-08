@@ -24,6 +24,17 @@ def _intent(**over) -> dict:
     return base
 
 
+class _RecordingRunner:
+    """记录子进程调用；校验期不应被调用。"""
+
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv, **kw):
+        self.calls.append(list(argv))
+        return SimpleNamespace(stdout="{}")
+
+
 class NegativeTests(unittest.TestCase):
     """八条负例全红转绿：每条断言驳回码。"""
 
@@ -100,6 +111,45 @@ class NegativeTests(unittest.TestCase):
         result = runtime.execute_intent(_intent(device_id="other"),
                                         device_id="dev-1", runner=r)
         self.assertEqual(result["error_code"], "device_mismatch")
+
+    def test_8_forbidden_intake_fields(self):
+        """凭据/原始简历类键名不得进入 intake → forbidden_intake_field，不启动子进程。
+
+        矩阵：cookie（顶层）/ session_token（payload 层）/ password（answers 键名层）
+        / resume_file（顶层）。只判键名，不判答案值；`resume_ref` 别名必须放行。
+        """
+        # 顶层：cookie、resume_file
+        for label, bad in (
+            ("cookie", {"cookie": "session=abc"}),
+            ("resume_file", {"resume_file": "/tmp/cv.pdf"}),
+        ):
+            with self.subTest(level="top", label=label):
+                runner = _RecordingRunner()
+                result = runtime.execute_intent(
+                    _intent(**bad), device_id="dev-1", runner=runner)
+                self.assertEqual(result["error_code"], "forbidden_intake_field")
+                self.assertEqual(runner.calls, [])
+
+        # payload 层：session_token（重算 payload_hash）
+        runner = _RecordingRunner()
+        payload = {"answers": {"why": "x"}, "session_token": "tok-123"}
+        result = runtime.execute_intent(
+            _intent(payload=payload), device_id="dev-1", runner=runner)
+        self.assertEqual(result["error_code"], "forbidden_intake_field")
+        self.assertEqual(runner.calls, [])
+
+        # answers 键名层：password（只判键名，不判答案值；重算 hash）
+        runner = _RecordingRunner()
+        payload = {"answers": {"why": "x", "password": "p"}}
+        result = runtime.execute_intent(
+            _intent(payload=payload), device_id="dev-1", runner=runner)
+        self.assertEqual(result["error_code"], "forbidden_intake_field")
+        self.assertEqual(runner.calls, [])
+
+        # 放行：resume_ref 别名不得被守卫误伤
+        self.assertIsNone(
+            runtime.validate_intent(_intent(resume_ref="ref-1"),
+                                    device_id="dev-1"))
 
 
 

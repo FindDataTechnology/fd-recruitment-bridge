@@ -21,6 +21,23 @@ from .logging import get_logger, setup_logging
 
 BACKOFF = (1, 2, 5, 10, 30)
 
+# §8.5 intake 拒付：凭据 / 原始简历文件类键名不得进入意图；仅允许 `resume_ref` 别名。
+FORBIDDEN_INTAKE_FIELDS = frozenset({
+    "cookie", "cookies", "session_token", "access_token", "refresh_token",
+    "auth_token", "password", "passwd", "secret", "resume_file",
+    "resume_path", "resume_content", "file_path", "upload",
+})
+
+
+def _forbidden_intake_field(container: Any) -> str | None:
+    """返回容器内首个违禁键名（只判键名、不判值）；非 dict 或无违禁返回 None。"""
+    if not isinstance(container, dict):
+        return None
+    for key in container:
+        if isinstance(key, str) and key.lower() in FORBIDDEN_INTAKE_FIELDS:
+            return key
+    return None
+
 
 @contextlib.contextmanager
 def signal_stop() -> Iterator[Callable[[], bool]]:
@@ -208,6 +225,19 @@ def validate_intent(intent: dict, *, device_id: str,
     source = intent.get("source")
     if source not in adapters.ALLOWED:
         return "unsupported_source"
+    forbidden = _forbidden_intake_field(intent)
+    if forbidden:
+        return "forbidden_intake_field"
+    payload = intent.get("payload")
+    if isinstance(payload, dict):
+        forbidden = _forbidden_intake_field(payload)
+        if forbidden:
+            return "forbidden_intake_field"
+        answers = payload.get("answers")
+        if isinstance(answers, dict):
+            forbidden = _forbidden_intake_field(answers)
+            if forbidden:
+                return "forbidden_intake_field"
     if not intent.get("confirmation_token"):
         return "confirmation_invalid"
     if intent.get("payload") is not None and \
